@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1"> 
+  <title>لعبة سباق سيارات - بنكهة سنيك (اللهجة الأردنية)</title>
+  <style>
+    :root{--bg:#0b1320;--panel:#0f1724;--accent:#ffcc00;--muted:#9aa7b2}
+    html,body{height:100%;margin:0;font-family:Segoe UI,Roboto,Arial,'Noto Naskh Arabic',sans-serif;background:var(--bg);color:#fff;direction:rtl}
+    #gameWrap{display:flex;flex-direction:column;height:100%;gap:8px;padding:12px;box-sizing:border-box}
+    header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .brand{font-weight:700;font-size:18px}
+    .info{display:flex;gap:8px;align-items:center}
+    .chip{background:var(--panel);padding:6px 10px;border-radius:10px;font-size:14px;color:var(--muted)}
+    #canvasBox{flex:1;display:flex;align-items:center;justify-content:center}
+    canvas{background:linear-gradient(180deg,#0c1420 0%, #071021 100%);border-radius:12px;box-shadow:0 6px 30px rgba(0,0,0,0.6);max-width:100%;height:auto}
+    footer{display:flex;gap:8px;align-items:center;justify-content:space-between}
+    .controls{display:flex;gap:6px}
+    button{background:var(--panel);border:0;color:#fff;padding:8px 10px;border-radius:8px;font-size:14px}
+    .big{padding:10px 14px;font-weight:700}
+    /* mobile on-screen controls */
+    .touch-controls{position:fixed;left:12px;bottom:12px;display:grid;grid-template-columns:repeat(3,56px);gap:8px}
+    .touch-btn{width:56px;height:56px;border-radius:10px;background:rgba(255,255,255,0.04);display:flex;align-items:center;justify-content:center;font-size:18px}
+    .center-controls{position:fixed;right:12px;bottom:12px;display:flex;flex-direction:column;gap:8px}
+    .overlayMsg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.6);padding:18px;border-radius:12px;text-align:center}
+    .hint{font-size:13px;color:var(--muted)}
+    @media (min-width:900px){.touch-controls,.center-controls{display:none}}
+  </style>
+</head>
+<body>
+  <div id="gameWrap">
+    <header>
+      <div class="brand">لعبة سباق السيارات — سةنيك ستايل (اللهجة: أردنية)</div>
+      <div class="info">
+        <div id="score" class="chip">النقاط: 0</div>
+        <div id="best" class="chip">الأفضل: 0</div>
+      </div>
+    </header>
+
+    <div id="canvasBox">
+      <canvas id="game"></canvas>
+      <div id="overlay" class="overlayMsg" style="display:none"></div>
+    </div>
+
+    <footer>
+      <div class="controls">
+        <button id="startBtn" class="big">ابدأ</button>
+        <button id="pauseBtn">إيقاف/استئناف</button>
+        <button id="resetBtn">إعادة</button>
+      </div>
+      <div class="hint">تحكم: أسهم / W A S D — على الموبايل: استخدم أزرار التحكم أو المسح</div>
+    </footer>
+
+    <!-- on-screen mobile controls -->
+    <div class="touch-controls" id="touchControls">
+      <div></div>
+      <div class="touch-btn" id="upBtn">▲</div>
+      <div></div>
+      <div class="touch-btn" id="leftBtn">◄</div>
+      <div class="touch-btn" id="brakeBtn">⏸</div>
+      <div class="touch-btn" id="rightBtn">►</div>
+      <div></div>
+      <div class="touch-btn" id="downBtn">▼</div>
+      <div></div>
+    </div>
+
+  </div>
+
+<script>
+/*
+  لعبة سباق سيارات بنمط سنيك - ملف واحد
+  اللهجة: أردنية (رسائل وتعليمات)
+  دعم: متصفحات حديثة + موبايل (لمسات / سحب)
+*/
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const startBtn = document.getElementById('startBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const resetBtn = document.getElementById('resetBtn');
+
+  // إعداد اللعبة
+  let gridSize = 20; // الخانة الأساسية — سيتم تعديلها حسب حجم الشاشة
+  let cols, rows;
+  let cell;
+
+  function resizeCanvas(){
+    // نجعل اللوحة مربعة قدر الإمكان داخل العنصر
+    const box = document.getElementById('canvasBox');
+    const maxW = box.clientWidth - 10;
+    const maxH = box.clientHeight - 10;
+    const size = Math.min(maxW, maxH);
+    // ضبط الخلية (مع مراعاة الشاشات الصغيرة)
+    cell = Math.max(12, Math.floor(size / 24));
+    gridSize = cell;
+    canvas.width = cell * 18; // 18x18 شبكة ملائمة
+    canvas.height = cell * 24; // نعمل مضمار أطول
+    cols = Math.floor(canvas.width / cell);
+    rows = Math.floor(canvas.height / cell);
+    // retina support
+    const dpr = window.devicePixelRatio || 1;
+    if(dpr>1){
+      canvas.width *= dpr; canvas.height *= dpr;
+      canvas.style.width = (canvas.width/dpr)+'px';
+      canvas.style.height = (canvas.height/dpr)+'px';
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+    } else {
+      canvas.style.width = canvas.width+'px';
+      canvas.style.height = canvas.height+'px';
+    }
+  }
+
+  resizeCanvas();
+  window.addEventListener('resize', ()=>{ resizeCanvas(); render(); });
+
+  // حالة اللعبة
+  let car = {x:0,y:0,dir:{x:1,y:0}};
+  let trail = [];
+  let trailLen = 4;
+  let food = null;
+  let score = 0;
+  let best = parseInt(localStorage.getItem('jord_car_best')||'0',10);
+  bestEl.textContent = 'الأفضل: ' + best;
+  let running = false;
+  let paused = false;
+  let speed = 8; // خطوات في الثانية
+  let lastTick = 0;
+
+  function resetGame(){
+    resizeCanvas();
+    car.x = Math.floor(cols/2);
+    car.y = Math.floor(rows/2);
+    car.dir = {x:1,y:0};
+    trail = [];
+    trailLen = 4;
+    score = 0;
+    speed = 7;
+    placeFood();
+    updateUI();
+    showMessage('جاهز؟ اضغط ابدأ', 1500);
+  }
+
+  function placeFood(){
+    // ضع طعام في خلية فارغة
+    let tries=0; do{
+      food = {x: Math.floor(Math.random()*cols), y: Math.floor(Math.random()*rows)};
+      tries++;
+      if(tries>200) break;
+    } while(trail.some(s=>s.x===food.x && s.y===food.y) || (food.x===car.x && food.y===car.y));
+  }
+
+  function updateUI(){ scoreEl.textContent = 'النقاط: ' + score; bestEl.textContent = 'الأفضل: ' + best; }
+
+  function showMessage(txt, hideAfter=0){
+    overlay.style.display='block'; overlay.innerHTML = '<div style="font-size:18px;font-weight:700">'+txt+'</div>';
+    if(hideAfter>0) setTimeout(()=>overlay.style.display='none', hideAfter);
+  }
+
+  function gameOver(){
+    running=false;
+    paused=false;
+    showMessage('خسرت! نقاطك: '+score+' — جرّب مرة تانية',0);
+    if(score>best){ best=score; localStorage.setItem('jord_car_best',best); }
+    updateUI();
+  }
+
+  function tick(){
+    // حركة السيارة نمط سنيك — تتحرك خلية بخطوة
+    car.x += car.dir.x; car.y += car.dir.y;
+    // التفاف على الحواف؟ نخليها تصطدم ونخسر
+    if(car.x<0||car.x>=cols||car.y<0||car.y>=rows){ gameOver(); return; }
+    // تصادم مع الجسم
+    if(trail.some(s=>s.x===car.x && s.y===car.y)){ gameOver(); return; }
+    trail.unshift({x:car.x,y:car.y});
+    while(trail.length>trailLen) trail.pop();
+    // أكل
+    if(food && car.x===food.x && car.y===food.y){
+      trailLen += 1;
+      score += 10;
+      speed = Math.min(18, speed + 0.3);
+      placeFood();
+      if(score>best){ best=score; localStorage.setItem('jord_car_best',best); }
+      updateUI();
+    }
+  }
+
+  function render(){
+    // خلفية
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const w = canvas.width / (window.devicePixelRatio||1);
+    const h = canvas.height / (window.devicePixelRatio||1);
+    // draw grid subtle
+    ctx.save();
+    for(let gx=0;gx<cols;gx++){
+      for(let gy=0;gy<rows;gy++){
+        ctx.fillStyle = (gx+gy)%2===0 ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.01)';
+        ctx.fillRect(gx*cell, gy*cell, cell-1, cell-1);
+      }
+    }
+    // draw food
+    if(food){
+      ctx.fillStyle = '#ff5c5c';
+      roundRect(ctx, food.x*cell+cell*0.08, food.y*cell+cell*0.08, cell*0.84, cell*0.84, cell*0.18);
+      // little flame
+      ctx.fillStyle = '#ffdd66'; ctx.fillRect(food.x*cell+cell*0.35, food.y*cell+cell*0.15, cell*0.3, cell*0.2);
+    }
+    // draw trail (car body)
+    for(let i=trail.length-1;i>=0;i--){
+      const t = trail[i];
+      const p = 1 - (i/trail.length)*0.6;
+      ctx.fillStyle = `rgba(80,200,120,${p})`;
+      roundRect(ctx, t.x*cell+cell*0.06, t.y*cell+cell*0.06, cell*0.88, cell*0.88, cell*0.15);
+      // wheels as dark strips for first few
+      if(i===0){ // head car
+        ctx.fillStyle = '#073';
+        ctx.fillRect(t.x*cell+cell*0.1, t.y*cell+cell*0.75, cell*0.8, cell*0.12);
+      }
+    }
+    // draw player outline
+    ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.lineWidth=1;
+    ctx.strokeRect(0.5,0.5,cols*cell-1,rows*cell-1);
+    ctx.restore();
+  }
+
+  function roundRect(ctx,x,y,w,h,r){
+    ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); ctx.fill();
+  }
+
+  // game loop
+  function loop(ts){
+    if(!running || paused){ lastTick = ts; requestAnimationFrame(loop); render(); return; }
+    const interval = 1000 / speed;
+    if(!lastTick) lastTick = ts;
+    if(ts - lastTick >= interval){ lastTick = ts; tick(); }
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // controls
+  function setDir(nx,ny){
+    // منع اللفة 180 درجة
+    if(car.dir.x === -nx && car.dir.y === -ny) return;
+    car.dir.x = nx; car.dir.y = ny;
+  }
+
+  document.addEventListener('keydown', e=>{
+    if(['ArrowUp','w','W'].includes(e.key)) setDir(0,-1);
+    if(['ArrowDown','s','S'].includes(e.key)) setDir(0,1);
+    if(['ArrowLeft','a','A'].includes(e.key)) setDir(-1,0);
+    if(['ArrowRight','d','D'].includes(e.key)) setDir(1,0);
+    if(e.key===' '){ paused = !paused; showMessage(paused? 'موقّف مؤقت' : 'مستمر', 800); }
+  });
+
+  // touch buttons
+  ['upBtn','downBtn','leftBtn','rightBtn','brakeBtn'].forEach(id=>{
+    const el = document.getElementById(id);
+    if(el){
+      el.addEventListener('touchstart', (e)=>{ e.preventDefault(); if(id==='upBtn') setDir(0,-1); if(id==='downBtn') setDir(0,1); if(id==='leftBtn') setDir(-1,0); if(id==='rightBtn') setDir(1,0); if(id==='brakeBtn'){ paused=!paused; showMessage(paused?'موقّف':'مشتغل',600);} }, {passive:false});
+      el.addEventListener('mousedown', (e)=>{ e.preventDefault(); if(id==='upBtn') setDir(0,-1); if(id==='downBtn') setDir(0,1); if(id==='leftBtn') setDir(-1,0); if(id==='rightBtn') setDir(1,0); if(id==='brakeBtn'){ paused=!paused; showMessage(paused?'موقّف':'مشتغل',600);} });
+    }
+  });
+
+  // swipe detection for mobile
+  let touchStart = null;
+  canvas.addEventListener('touchstart', e=>{ const t = e.touches[0]; touchStart = {x:t.clientX,y:t.clientY,time:Date.now()}; }, {passive:true});
+  canvas.addEventListener('touchend', e=>{
+    if(!touchStart) return; const t = e.changedTouches[0]; const dx = t.clientX - touchStart.x; const dy = t.clientY - touchStart.y; const dt = Date.now()-touchStart.time;
+    if(Math.abs(dx)<10 && Math.abs(dy)<10 && dt<250){ // tap -> boost
+      speed = Math.min(22, speed+1); showMessage('دَشّ سرعة!',400);
+    } else if(Math.abs(dx)>Math.abs(dy)){
+      if(dx>20) setDir(1,0); else if(dx<-20) setDir(-1,0);
+    } else {
+      if(dy>20) setDir(0,1); else if(dy<-20) setDir(0,-1);
+    }
+    touchStart = null;
+  }, {passive:true});
+
+  // UI buttons
+  startBtn.addEventListener('click', ()=>{
+    if(!running){ running=true; paused=false; lastTick=0; showMessage('يلا خلّص سباق!',600); requestAnimationFrame(loop); }
+  });
+  pauseBtn.addEventListener('click', ()=>{ paused = !paused; showMessage(paused ? 'موقّف مؤقت' : 'استأنفت', 700); });
+  resetBtn.addEventListener('click', ()=>{ resetGame(); });
+
+  // initialize
+  resetGame(); render();
+
+})();
+</script>
+</body>
+</html>
